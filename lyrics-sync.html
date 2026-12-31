@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>على الإيقاع | تزامن الليركس</title>
+<link href="https://fonts.googleapis.com/css2?family=Reem+Kufi:wght@500;700&family=Readex+Pro:wght@300;500&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eee7fb;--card:#fbf9ff;--ink:#35204f;--soft:#8a74a8;--main:#7b45c9;--lil:#cdb5f5;--plum:#4a2378;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#1d1230;--card:#2b1c45;--ink:#f1eaff;--soft:#a993cc;--main:#9d6ae8;--lil:#5b3d88;--plum:#d9c4ff;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg) radial-gradient(var(--lil) 1.2px,transparent 1.2px) 0 0/22px 22px;color:var(--ink);font:300 16px/1.6 'Readex Pro',Tahoma,sans-serif}
+main{max-width:520px;margin:auto;padding:24px 16px 60px}
+h1{font:700 2.7rem/1.3 'Reem Kufi',sans-serif;color:var(--plum);margin:0;text-align:center}
+header p{text-align:center;color:var(--soft);margin:0 0 26px}
+section{background:var(--card);border-radius:26px 26px 8px 26px;padding:18px;margin-bottom:28px;position:relative;box-shadow:0 14px 30px -18px #4a237899}
+section::before{content:"";position:absolute;top:-10px;right:36px;width:84px;height:22px;background:var(--lil);opacity:.8;transform:rotate(4deg)}
+h2{font:500 1.3rem 'Reem Kufi',sans-serif;margin:0 0 10px}
+label{display:block;margin:10px 0 4px;font-weight:500}
+input,textarea{width:100%;font:inherit;color:inherit;background:var(--bg);border:1.5px dashed var(--main);border-radius:14px;padding:9px 12px}
+button{font:500 .95rem 'Readex Pro',Tahoma,sans-serif;border:0;border-radius:99px;padding:9px 16px;background:var(--lil);color:var(--ink);cursor:pointer}
+button:focus-visible,input:focus-visible{outline:3px solid var(--main);outline-offset:2px}
+.row{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:12px}
+#next{display:block;width:100%;background:var(--main);color:#fff;font:700 1.6rem 'Reem Kufi',sans-serif;padding:18px;box-shadow:0 6px 0 #4a2378}
+#next:active{transform:translateY(4px);box-shadow:0 2px 0 #4a2378}
+#upcoming{text-align:center;font:500 1.25rem 'Reem Kufi',sans-serif;min-height:2em;margin:14px 0 0;color:var(--plum)}
+#preview{max-height:340px;overflow:auto;text-align:center;position:relative;padding:8px 0}
+#preview p{margin:0;padding:7px 8px;color:var(--soft);border-radius:16px;cursor:pointer}
+#preview p.done{opacity:.55}
+#preview p.now{background:var(--main);color:#fff;font:700 1.45rem 'Reem Kufi',sans-serif}
+#clock{text-align:center;direction:ltr;font-variant-numeric:tabular-nums;color:var(--soft)}
+#msg{color:var(--plum);font-weight:500;text-align:center;min-height:1.6em}
+audio,iframe{width:100%;border:0;border-radius:14px}
+#yt iframe{aspect-ratio:16/9;height:auto}
+</style>
+</head>
+<body>
+<main>
+<header><h1>على الإيقاع</h1><p>شغّل الأغنية ودوس مع بداية كل جملة</p></header>
+
+<section>
+<h2>الأغنية والكلمات</h2>
+<label for="file">ملف الأغنية</label><input type="file" id="file" accept="audio/*">
+<label for="link">أو لينك (YouTube, YouTube Music, Spotify)</label>
+<input id="link" dir="ltr" placeholder="https://...">
+<div class="row"><button id="load">شغّل اللينك</button></div>
+<label for="lrc">ملف LRC</label><input type="file" id="lrc" accept=".lrc,.txt">
+<label for="text">أو الزق الكلمات، كل جملة في سطر</label><textarea id="text" rows="3"></textarea>
+<div class="row"><button id="use">استخدم الكلمات دي</button></div>
+<div id="msg" role="status"></div>
+</section>
+
+<section>
+<div id="player"></div>
+<div id="clock">00:00.00</div>
+<div class="row"><button id="back">ارجع 3 ثواني</button><button id="play">تشغيل / إيقاف</button><button id="fwd">قدّم 3 ثواني</button></div>
+</section>
+
+<section>
+<button id="next">ابدأ الجملة الجاية</button>
+<div id="upcoming">ضيف الكلمات الأول</div>
+<div class="row"><button id="undo">تراجع عن آخر ضغطة</button><button id="restart">ابدأ من الأول</button></div>
+</section>
+
+<section>
+<h2>Lyrics preview</h2>
+<div id="preview"></div>
+<div class="row"><button id="check">شوف التزامن من الأول</button><button id="save">نزّل ملف LRC</button><button id="copy">انسخ LRC</button></div>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let P=null,lines=[],times=[],mode='sync',shown=-2,name='lyrics';
+const say=t=>$('msg').textContent=t;
+const fmt=s=>{const c=Math.round(s*100);return String(Math.floor(c/6000)).padStart(2,'0')+':'+(c%6000/100).toFixed(2).padStart(5,'0')};
+
+function setLyrics(raw){
+  const out=[];
+  for(const r of raw.split(/\r?\n/)){
+    if(/^\s*\[[a-z#]+:.*\]\s*$/i.test(r))continue;
+    const t=r.replace(/\[\d+:\d+(?:[.:]\d+)?\]|<\d+:\d+(?:\.\d+)?>/g,'').trim();
+    if(t)out.push(t);
+  }
+  if(!out.length)return say('مفيش كلمات في النص ده');
+  if(times.length&&!confirm('هتمسح التزامن اللي عملته. تكمل؟'))return;
+  lines=out;times=[];mode='sync';render();say('اتضاف '+out.length+' جملة');
+}
+function render(){
+  shown=-2;
+  $('preview').replaceChildren(...lines.map((t,i)=>{
+    const p=document.createElement('p');p.textContent=t;
+    p.onclick=()=>{if(P&&times[i]!=null)P.seek(times[i])};
+    return p;
+  }));
+  $('upcoming').textContent=!lines.length?'ضيف الكلمات الأول':lines[times.length]??'خلصت كل الجمل، شوف التزامن تحت';
+  highlight(times.length-1);
+}
+function highlight(i){
+  if(i===shown)return;shown=i;
+  const box=$('preview');
+  [...box.children].forEach((p,n)=>p.className=n===i?'now':n<i?'done':'');
+  const el=box.children[Math.max(i,0)];
+  if(el)box.scrollTo({top:el.offsetTop-box.clientHeight/2+el.clientHeight/2,behavior:'smooth'});
+}
+setInterval(()=>{
+  if(!P)return;
+  const t=P.time()||0;$('clock').textContent=fmt(t);
+  if(mode==='check')highlight(times.reduce((a,x,i)=>x<=t?i:a,-1));
+},60);
+
+function reset(){
+  if(P&&P.kill)P.kill();
+  P=null;$('player').innerHTML='';
+}
+function useAudio(f){
+  reset();name=f.name.replace(/\.[^.]+$/,'');
+  const a=document.createElement('audio');a.controls=true;a.src=URL.createObjectURL(f);$('player').append(a);
+  P={time:()=>a.currentTime,seek:s=>a.currentTime=s,play:()=>a.play(),toggle:()=>a.paused?a.play():a.pause(),kill:()=>a.pause()};
+}
+function script(src){const s=document.createElement('script');s.src=src;s.onerror=()=>say('المشغّل ماتحملش، اتأكد من النت');document.head.append(s)}
+let ytReady,spReady;
+function youtube(id){
+  ytReady??=new Promise(ok=>{window.onYouTubeIframeAPIReady=ok;script('https://www.youtube.com/iframe_api')});
+  ytReady.then(()=>{
+    reset();$('player').innerHTML='<div id="yt"><div></div></div>';
+    const y=new YT.Player($('yt').firstChild,{videoId:id,playerVars:{playsinline:1},events:{
+      onReady:()=>{P={time:()=>y.getCurrentTime(),seek:s=>y.seekTo(s,true),play:()=>y.playVideo(),toggle:()=>y.getPlayerState()===1?y.pauseVideo():y.playVideo(),kill:()=>y.destroy()};say('الأغنية جاهزة')},
+      onError:e=>say(e.data===153?'يوتيوب محتاج الصفحة تكون مرفوعة على النت':'الفيديو ده مش بيشتغل بره يوتيوب، جرب نسخة تانية')
+    }});
+  });
+}
+function spotify(id){
+  spReady??=new Promise(ok=>{window.onSpotifyIframeApiReady=ok;script('https://open.spotify.com/embed/iframe-api/v1')});
+  spReady.then(api=>{
+    reset();const d=document.createElement('div');$('player').append(d);
+    api.createController(d,{uri:'spotify:track:'+id,width:'100%',height:152},c=>{
+      let pos=0,paused=true,at=0;
+      c.addListener('playback_update',e=>{pos=e.data.position/1000;paused=e.data.isPaused;at=performance.now()});
+      P={time:()=>paused?pos:pos+(performance.now()-at)/1000,seek:s=>c.seek(s),play:()=>c.resume(),toggle:()=>c.togglePlay(),kill:()=>c.destroy()};
+      say('لو سمعت 30 ثانية بس، سجّل دخول Spotify في المتصفح');
+    });
+  });
+}
+$('load').onclick=()=>{
+  const u=$('link').value.trim();
+  const y=u.match(/(?:youtu\.be\/|[?&]v=|\/shorts\/)([\w-]{11})/);
+  const s=u.match(/spotify\.com\/(?:intl-\w+\/)?track\/(\w+)/);
+  if(!y&&!s)return say('اللينك مش مفهوم، ابعت لينك أغنية واحدة');
+  say('بحمّل...');y?youtube(y[1]):spotify(s[1]);
+};
+$('file').onchange=e=>e.target.files[0]&&useAudio(e.target.files[0]);
+$('lrc').onchange=async e=>{const f=e.target.files[0];if(f)setLyrics(await f.text())};
+$('use').onclick=()=>setLyrics($('text').value);
+
+$('next').onclick=()=>{
+  if(!P)return say('شغّل أغنية الأول');
+  if(!lines.length)return say('ضيف الكلمات الأول');
+  if(times.length>=lines.length)return;
+  mode='sync';times.push(P.time());
+  $('upcoming').textContent=lines[times.length]??'خلصت كل الجمل، شوف التزامن تحت';
+  highlight(times.length-1);
+};
+$('play').onclick=()=>P?P.toggle():say('شغّل أغنية الأول');
+$('back').onclick=()=>P&&P.seek(Math.max(0,P.time()-3));
+$('fwd').onclick=()=>P&&P.seek(P.time()+3);
+$('undo').onclick=()=>{
+  if(!times.length)return;
+  const t=times.pop();mode='sync';if(P)P.seek(Math.max(0,t-3));render();
+};
+$('restart').onclick=()=>{
+  if(times.length&&!confirm('تمسح كل التزامن؟'))return;
+  times=[];mode='sync';if(P)P.seek(0);render();
+};
+$('check').onclick=()=>{
+  if(!P||!times.length)return say('اعمل تزامن لجملة على الأقل الأول');
+  mode='check';shown=-2;P.seek(0);P.play();$('preview').scrollIntoView({block:'center',behavior:'smooth'});
+};
+const lrc=()=>times.map((t,i)=>'['+fmt(t)+'] '+lines[i]).join('\n');
+$('save').onclick=()=>{
+  if(!times.length)return say('لسه مفيش تزامن');
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([lrc()]));a.download=name+'.lrc';a.click();
+};
+$('copy').onclick=()=>navigator.clipboard.writeText(lrc()).then(()=>say('اتنسخ'),()=>say('النسخ مانفعش، نزّل الملف'));
+document.onkeydown=e=>{if(e.code==='Space'&&!/INPUT|TEXTAREA|BUTTON/.test(e.target.tagName)){e.preventDefault();$('next').click()}};
+onbeforeunload=e=>{if(times.length)e.preventDefault()};
+render();
+</script>
+</body>
+</html>
